@@ -84,12 +84,17 @@ class VepInput:
 class ConsequenceResolution:
     """The resolved molecular consequence for one :class:`VepInput`.
 
-    ``consequence_terms`` is every term VEP reported for the matched transcript, severity-ordered.
-    It is a single-element list when the answer came from ``most_severe`` (the top-level field carries
-    one term, not a set) and empty when the outcome is not ``RESOLVED``.
+    ``consequence_terms`` is the headline then the rest by severity, and empty unless the outcome is
+    ``RESOLVED``. For a ``TRANSCRIPT`` source it is every term VEP reported for the matched transcript.
+    For ``MOST_SEVERE`` it is the union of the terms across every overlapping transcript (across every recoded form, for a
+    Recoder answer), which shows the calls the headline outranked. It is never narrowed to one
+    transcript: a genomic input names none, and picking one (MANE, say) is the caller's choice to make.
 
-    ``most_severe_consequence`` is the single headline term — ``consequence_terms[0]``, or the
-    top-level VEP field, or :data:`NO_CHANGE_TERM`. ``None`` unless the outcome is ``RESOLVED``.
+    ``most_severe_consequence`` is the single headline term and always ``consequence_terms[0]``: the
+    matched transcript's most severe term, VEP's top-level field, or :data:`NO_CHANGE_TERM`. VEP's
+    top-level field leads even where this library's ranking would put another term first or the term
+    appears in no transcript entry (VEP also ranks regulatory and intergenic consequences).
+    ``None`` unless the outcome is ``RESOLVED``.
 
     ``matched_transcript`` is the versioned transcript id as VEP reported it, set only when
     ``source`` is ``TRANSCRIPT``. Retained rather than assumed equal to ``input.transcript``: the match

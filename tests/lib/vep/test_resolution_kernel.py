@@ -217,7 +217,56 @@ def test_a_bare_genomic_input_falls_back_to_the_headline():
     assert resolution.most_severe_consequence == "intron_variant"
     assert resolution.source is ConsequenceSource.MOST_SEVERE
     assert resolution.matched_transcript is None
-    assert resolution.consequence_terms == ["intron_variant"]
+    # VEP's headline leads even though the library's ranking puts the transcript's term above it.
+    assert resolution.consequence_terms == ["intron_variant", "5_prime_UTR_variant"]
+
+
+def test_a_bare_genomic_input_keeps_every_transcripts_terms_without_picking_one():
+    """BARD1 p.Pro610=: one new isoform's splice call is the headline; MANE and the rest say synonymous.
+
+    The union keeps the synonymous call visible, and no transcript is chosen, MANE included."""
+    entry = vep_entry(
+        "NC_000002.12:g.214745140A>T",
+        most_severe="splice_polypyrimidine_tract_variant",
+        transcripts=[
+            ("ENST00000260947.9", ["synonymous_variant"]),
+            ("ENST00000915565.1", ["splice_polypyrimidine_tract_variant", "intron_variant"]),
+            ("ENST00000613706.4", ["synonymous_variant"]),
+        ],
+    )
+
+    resolution = resolve_entry(VepInput("NC_000002.12:g.214745140A>T"), entry)
+
+    assert resolution.source is ConsequenceSource.MOST_SEVERE
+    assert resolution.matched_transcript is None
+    assert resolution.most_severe_consequence == "splice_polypyrimidine_tract_variant"
+    assert resolution.consequence_terms == [
+        "splice_polypyrimidine_tract_variant",
+        "synonymous_variant",
+        "intron_variant",
+    ]
+
+
+def test_a_headline_from_no_transcript_entry_still_leads_the_terms():
+    """VEP also ranks regulatory consequences, so its headline can be missing from every transcript."""
+    entry = vep_entry(
+        "NC_1:g.1A>G",
+        most_severe="regulatory_region_variant",
+        transcripts=[("ENST1.1", ["intron_variant"])],
+    )
+
+    resolution = resolve_entry(VepInput("NC_1:g.1A>G"), entry)
+
+    assert resolution.consequence_terms == ["regulatory_region_variant", "intron_variant"]
+    assert resolution.most_severe_consequence == resolution.consequence_terms[0]
+
+
+def test_a_bare_genomic_input_with_no_transcripts_keeps_the_headline_alone():
+    entry = vep_entry("NC_1:g.1A>G", most_severe="intergenic_variant")
+
+    resolution = resolve_entry(VepInput("NC_1:g.1A>G"), entry)
+
+    assert resolution.consequence_terms == ["intergenic_variant"]
 
 
 def test_no_matching_transcript_falls_back_to_the_headline():
@@ -316,6 +365,23 @@ def test_recoded_forms_combine_to_the_most_severe():
 
     assert combined.outcome is ConsequenceOutcome.RESOLVED
     assert combined.most_severe_consequence == "stop_gained"
+
+
+def test_recoded_forms_keep_the_union_of_their_terms():
+    def resolved(hgvs, headline, terms):
+        return resolve_entry(VepInput(hgvs), vep_entry(hgvs, most_severe=headline, transcripts=[("ENST1.1", terms)]))
+
+    combined = combine_recoded(
+        VepInput("NP_071890.2:p.Gly15Asn"),
+        [
+            resolved("NC_1:g.1A>G", "missense_variant", ["missense_variant", "splice_region_variant"]),
+            resolved("NC_1:g.2A>G", "stop_gained", ["stop_gained", "missense_variant"]),
+        ],
+    )
+
+    assert combined.source is ConsequenceSource.MOST_SEVERE
+    assert combined.most_severe_consequence == "stop_gained"
+    assert combined.consequence_terms == ["stop_gained", "missense_variant", "splice_region_variant"]
 
 
 def test_a_combined_answer_is_never_claimed_as_transcript_specific():

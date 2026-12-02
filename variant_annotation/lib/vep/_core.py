@@ -128,6 +128,29 @@ def partition_batches(inputs: Sequence[VepInput], *, batch_size: int) -> list[tu
     return batches
 
 
+def _headline_first(headline: str, terms: Iterable[str]) -> list[str]:
+    """``terms`` severity-ordered and de-duplicated, with ``headline`` moved to the front.
+
+    VEP's ``most_severe_consequence`` stays the headline even when our ranking would put another of
+    ``terms`` first, or when it is absent from ``terms`` altogether: VEP picks it from regulatory and
+    intergenic consequences too, which ``transcript_consequences`` does not carry. Putting it first keeps
+    ``consequence_terms[0] == most_severe_consequence`` true for every resolution.
+    """
+    ordered = sort_by_severity(terms)
+    if ordered and ordered[0] != headline:
+        logger.debug("VEP headline %r is not the most severe of the transcript terms %r", headline, ordered)
+    return [headline, *(t for t in ordered if t != headline)]
+
+
+def _transcript_terms(entry: Mapping[str, Any]) -> list[str]:
+    """Every ``consequence_terms`` entry across ``entry``'s ``transcript_consequences``, in response order."""
+    terms: list[str] = []
+    for candidate in entry.get("transcript_consequences") or ():
+        if isinstance(candidate, Mapping):
+            terms.extend(str(t) for t in (candidate.get("consequence_terms") or ()))
+    return terms
+
+
 def resolve_entry(vep_input: VepInput, entry: Mapping[str, Any]) -> ConsequenceResolution:
     """Resolve one VEP response ``entry`` into a consequence for ``vep_input``. Pure.
 
@@ -136,7 +159,10 @@ def resolve_entry(vep_input: VepInput, entry: Mapping[str, Any]) -> ConsequenceR
     1. When a transcript is requested (:func:`requested_transcript`), scan ``transcript_consequences``
        for the entry whose ``transcript_id`` matches it with versions stripped. On a hit, the answer is
        the most severe of *that entry's* ``consequence_terms`` and the source is ``TRANSCRIPT``.
-    2. Otherwise fall back to the top-level ``most_severe_consequence``, source ``MOST_SEVERE``.
+    2. Otherwise fall back to the top-level ``most_severe_consequence``, source ``MOST_SEVERE``. Its
+       ``consequence_terms`` are the union of every transcript's terms, severity-ordered with the
+       headline first, so a consumer can see the calls the worst case outranked rather than only the
+       worst case. No transcript is picked from them: a genomic coordinate is not a request for one.
     3. With neither, the outcome is ``ABSENT`` — VEP answered and had nothing for this input.
 
     An entry carrying VEP's per-variant ``error`` field (an input VEP parsed but rejected, such as an
@@ -188,7 +214,7 @@ def resolve_entry(vep_input: VepInput, entry: Mapping[str, Any]) -> ConsequenceR
         return ConsequenceResolution(
             input=vep_input,
             outcome=ConsequenceOutcome.RESOLVED,
-            consequence_terms=[str(headline)],
+            consequence_terms=_headline_first(str(headline), _transcript_terms(entry)),
             most_severe_consequence=str(headline),
             source=ConsequenceSource.MOST_SEVERE,
         )
@@ -202,7 +228,8 @@ def combine_recoded(vep_input: VepInput, resolutions: Iterable[ConsequenceResolu
     Variant Recoder can map one input to several genomic expressions (a protein change recodes to every
     codon-level DNA change encoding it). Each is queried independently, and the combined answer is the
     most severe consequence across those that resolved — the conservative reading, since any of the
-    genomic forms is a valid spelling of the input.
+    genomic forms is a valid spelling of the input. ``consequence_terms`` is the union of the resolved
+    forms' terms, severity-ordered with that headline first.
 
     The source is always ``MOST_SEVERE``: a recoded genomic query carries no transcript, so no
     transcript-specific claim can be made about the result even when the original input named one.
@@ -212,11 +239,13 @@ def combine_recoded(vep_input: VepInput, resolutions: Iterable[ConsequenceResolu
     be recorded as a negative.
     """
     resolved_terms: list[str] = []
+    all_terms: list[str] = []
     first_error: Optional[str] = None
 
     for resolution in resolutions:
         if resolution.outcome is ConsequenceOutcome.RESOLVED and resolution.most_severe_consequence:
             resolved_terms.append(resolution.most_severe_consequence)
+            all_terms.extend(resolution.consequence_terms)
         elif resolution.outcome is ConsequenceOutcome.ERRORED and first_error is None:
             first_error = resolution.error
 
@@ -225,7 +254,7 @@ def combine_recoded(vep_input: VepInput, resolutions: Iterable[ConsequenceResolu
         return ConsequenceResolution(
             input=vep_input,
             outcome=ConsequenceOutcome.RESOLVED,
-            consequence_terms=[winner] if winner else [],
+            consequence_terms=_headline_first(winner, all_terms) if winner else [],
             most_severe_consequence=winner,
             source=ConsequenceSource.MOST_SEVERE,
         )
