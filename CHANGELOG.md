@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- A VEP consequence that falls back to `most_severe` (a genomic input with no transcript, a transcript missing from VEP's set, or a Variant Recoder answer) now keeps the severity-ordered union of the terms across every overlapping transcript in `consequence_terms`, instead of the headline alone. `most_severe_consequence` is unchanged and is always `consequence_terms[0]`. `RESOLVER_VERSION` is now `"3"`, so consumers keyed on it re-resolve stored consequences.
+
 ## [1.2.0-beta.1] - 2026-10-15
 
 ### Changed
