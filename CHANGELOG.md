@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `fetch_mavedb_scores`: builds the pipeline's input table from a list of MaveDB score sets via the public MaveDB API, with an optional per-score-set preferred transcript for `map_variants` and optional MaveDB mapping columns (`--include-mavedb-mappings`).
+- `annotate_simplified_consequence`: adds `simplified_consequence`, `condensed_consequence`, `splice_variant`, and `splice_var_amino` from VEP consequences and SpliceAI scores. `splice_variant` is blank for a DNA candidate with neither.
+
+### Fixed
+
+- `annotate_predictors`: `--revel-mode transcript` (the default) now matches any entry in REVEL's semicolon-separated transcript field. It previously compared the whole field, so rows listing more than one transcript never matched and those variants got a blank `revel.score`.
+- `filter_rows` (`utilities filter-rows`): output now has LF line endings instead of CRLF.
+- `flatten_dna_variants`: `simplified_consequence` and `splice_variant` are now split per DNA candidate. They previously kept the whole pipe-delimited value on every expanded row.
+
 ## [1.2.0-beta.1] - 2026-10-15
 
 ### Changed
