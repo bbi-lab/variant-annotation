@@ -502,3 +502,26 @@ def test_access_date_preserves_empty_candidate_slots():
         row, cache, col_prefix="vep", hgvs_cols=["mapped_hgvs_g"], access_date="2026-05-29",
     )
     assert out["vep.access_date"] == "2026-05-29||2026-05-29"
+
+
+def test_run_variant_recoder_skips_non_result_entries():
+    """Entry-level strings (e.g. "warnings", "error") are skipped, not crashed on."""
+    fake_response_data = [
+        {
+            "warnings": ["Reference allele mismatch"],
+            "G": {"input": "NM_000001.1:c.1A>G", "hgvsg": ["NC_000001.11:g.100A>G", "NW_000001.1:g.5A>G"]},
+        },
+        {"error": "Unable to parse HGVS notation"},
+        "unexpected",
+    ]
+    mock_response = mock.Mock()
+    mock_response.status_code = 200
+    mock_response.json.return_value = fake_response_data
+
+    with mock.patch("src.annotate_vep.requests.post", return_value=mock_response):
+        mapping, error = mod.run_variant_recoder(
+            ["NM_000001.1:c.1A>G"], api_url="https://rest.ensembl.org", timeout_seconds=10
+        )
+
+    assert error == ""
+    assert mapping == {"NM_000001.1:c.1A>G": ["NC_000001.11:g.100A>G"]}

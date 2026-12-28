@@ -514,11 +514,21 @@ def run_variant_recoder(
         return None, f"Recoder HTTP {response.status_code}: {_sanitize_for_tsv(response.text)}"
 
     data = response.json()
+    if not isinstance(data, list):
+        logger.warning("Variant Recoder returned unexpected payload: %.500s", json.dumps(data))
+        return out, ""
     for entry in data:
-        for _, variant_data in entry.items():
+        if not isinstance(entry, dict):
+            logger.warning("Variant Recoder returned non-object entry: %.500s", json.dumps(entry))
+            continue
+        for key, variant_data in entry.items():
             # The API returns either a single result dict or a list of result dicts.
+            # Other entry-level keys (e.g. "warnings") hold strings; skip them.
             records = variant_data if isinstance(variant_data, list) else [variant_data]
             for record in records:
+                if not isinstance(record, dict):
+                    logger.warning("Variant Recoder %r entry is not a result: %.500s", key, json.dumps(record))
+                    continue
                 input_hgvs = record.get("input")
                 if not input_hgvs:
                     continue
